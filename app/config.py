@@ -26,6 +26,13 @@ class Settings(BaseSettings):
     subq_base_url: str = "https://api.subq.ai/v1"
     judge_groq: SecretStr | None = None  # eval judge only
 
+    # --- Embeddings ---
+    # Changing the model or dimension means re-embedding everything: the vector
+    # spaces are incompatible, and the Qdrant collection size is fixed.
+    embedding_model: str = "gemini-embedding-2"
+    embedding_dim: int = Field(default=3072, ge=128, le=3072)  # MRL: 128-3072
+    embedding_batch_size: int = Field(default=32, ge=1)
+
     # --- Qdrant ---
     qdrant_url: str = Field(validation_alias="QDRANT_CLUSTER_ENDPOINT")
     qdrant_api_key: SecretStr
