@@ -9,3 +9,6 @@ wheels/
 # Virtual environments
 .venv
 .env
+
+# Ingestion manifest (local state)
+.ingest_manifest.json

@@ -7,11 +7,15 @@ from typing import Callable
 
 import logfire
 from langchain_core.documents import Document
+from app.config import Settings, get_settings
+from app.observability import setup_observability
 from app.ingestion.chunking.chunking_document import chunk_documents
+from app.ingestion.embedding.embed_chunks import embed_chunks
 from app.ingestion.loaders.html_loader import parse_html
 from app.ingestion.loaders.office_loader import parse_office
 from app.ingestion.loaders.pdf_loader import parse_pdf
 from app.ingestion.loaders.text_loader import parse_text
+from app.ingestion.vector_store.qdrant_store import ensure_collection, get_client, upsert_document
 
 # File extension -> loader. Add new formats here.
 LOADERS: dict[str, Callable[[str], list[Document]]] = {
@@ -54,15 +58,22 @@ def load_file(file_path: str) -> list[Document]:
     return loader(file_path)
 
 
-def process_file(file_path: str, root: Path | None = None) -> IngestionResult:
+def process_file(
+    file_path: str,
+    root: Path | None = None,
+    on_result: Callable[["IngestionResult"], None] | None = None,
+) -> IngestionResult:
     """
-    Run the ingestion chain for one file: load -> chunk.
-    (embed -> store are added once the providers are chosen.)
+    Run the ingestion chain for one file: load -> chunk -> `on_result`
+    (the embed -> store step). `on_result` runs inside this file's span, so one
+    trace shows every stage of a file: load, chunk, embed, upsert. When given,
+    chunks are dropped from the returned result afterwards to free memory.
 
     `source` is the path relative to `root` (e.g. "hr/leave.pdf") so files with
     the same name in different folders don't collide. Without `root` it is just
     the file name.
     """
+    setup_observability()  # no-op if already configured
     path = Path(file_path)
     if not path.is_file():
         raise FileNotFoundError(file_path)
@@ -78,14 +89,37 @@ def process_file(file_path: str, root: Path | None = None) -> IngestionResult:
 
         chunks = chunk_documents(docs, doc_id=doc_id)
         logfire.info("ingestion complete", doc_id=doc_id, pages=len(docs), chunks=len(chunks))
-        return IngestionResult(
+        result = IngestionResult(
             doc_id=doc_id,
             source=source,
             num_pages=len(docs),
             num_chunks=len(chunks),
             chunks=chunks,
         )
+        if on_result:
+            on_result(result)
+            result.chunks = []
+        return result
 
+
+
+def make_store_callback(
+    settings: Settings | None = None, client=None
+) -> Callable[["IngestionResult"], None]:
+    """
+    Build the embed -> store step. Plug it into `on_result`.
+    Sets up the Qdrant collection once, then for each file: embed its chunks and
+    upsert them (replacing any older version of the same source).
+    """
+    settings = settings or get_settings()
+    client = client or get_client(settings)
+    ensure_collection(client, settings)
+
+    def store(result: "IngestionResult") -> None:
+        vectors = embed_chunks(result.chunks, settings) if result.chunks else []
+        upsert_document(client, settings, result.source, result.doc_id, result.chunks, vectors)
+
+    return store
 
 
 # --------------------------------------------------------------------------
@@ -169,6 +203,7 @@ def process_directory(
     fail_fast: bool = False,
     manifest_path: str | None = None,
     on_result: Callable[[IngestionResult], None] | None = None,
+    force: bool = False,
 ) -> BatchResult:
     """
     Run `process_file` on every supported file under `root`.
@@ -176,11 +211,12 @@ def process_directory(
     - One bad file is logged and recorded in `failed`; the batch continues
       (unless `fail_fast=True`, which re-raises the first error).
     - With `manifest_path`, files whose mtime and size are unchanged since the
-      last successful run are skipped.
+      last successful run are skipped (`force=True` re-processes them anyway).
     - `on_result` is called per file as soon as it is chunked: this is where the
       embed -> store stage plugs in. When given, chunks are dropped from the
       result afterwards so a big folder doesn't sit in memory.
     """
+    setup_observability()  # no-op if already configured
     root_path = Path(root)
     if not root_path.is_dir():
         raise NotADirectoryError(root)
@@ -193,14 +229,12 @@ def process_directory(
         try:
             for i, file in enumerate(files, 1):
                 source = file.relative_to(root_path).as_posix()
-                if manifest.is_unchanged(source, file):
+                if not force and manifest.is_unchanged(source, file):
                     batch.skipped_unchanged.append(source)
+                    logfire.info("skipped unchanged file", source=source)
                     continue
                 try:
-                    result = process_file(str(file), root=root_path)
-                    if on_result:
-                        on_result(result)
-                        result.chunks = []
+                    result = process_file(str(file), root=root_path, on_result=on_result)
                     manifest.record(source, file, result.doc_id)
                     batch.succeeded.append(result)
                     logfire.info("progress", done=i, total=len(files), source=source)
@@ -227,7 +261,7 @@ def process_path(path: str, **kwargs) -> BatchResult:
     if p.is_file():
         batch = BatchResult()
         try:
-            batch.succeeded.append(process_file(path))
+            batch.succeeded.append(process_file(path, on_result=kwargs.get("on_result")))
         except Exception as exc:
             if kwargs.get("fail_fast"):
                 raise
@@ -241,12 +275,21 @@ if __name__ == "__main__":
     parser.add_argument("path", help="file or folder")
     parser.add_argument("--no-recursive", action="store_true", help="folder: top level only")
     parser.add_argument("--fail-fast", action="store_true", help="stop at the first error")
-    parser.add_argument("--manifest", help="JSON file used to skip unchanged files on re-runs")
+    parser.add_argument("--store", action="store_true", help="embed and write to Qdrant (default: dry run, chunk only)")
+    parser.add_argument("--force", action="store_true", help="folder: re-process files even if unchanged")
+    parser.add_argument("--manifest", default=".ingest_manifest.json",
+                        help="folder + --store: JSON file used to skip unchanged files (default: %(default)s)")
     args = parser.parse_args()
 
+    setup_observability("rag-ingestion")
+
     opts: dict = {"fail_fast": args.fail_fast}
+    if args.store:
+        opts["on_result"] = make_store_callback()
     if Path(args.path).is_dir():
-        opts.update(recursive=not args.no_recursive, manifest_path=args.manifest)
+        opts.update(recursive=not args.no_recursive, force=args.force)
+        if args.store:  # the manifest means "stored", so a dry run must not write it
+            opts["manifest_path"] = args.manifest
 
     batch = process_path(args.path, **opts)
     print(batch.summary())

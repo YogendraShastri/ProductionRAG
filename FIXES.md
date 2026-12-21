@@ -58,14 +58,33 @@ Manually run on a temp folder with nested duplicates, a hidden folder, an unsupp
 ### Qdrant check (read-only)
 `enterprise_rag` already exists on the cluster: unnamed vector, size **3072**, **Cosine**, 0 points, no payload indexes. This matches `embedding_dim=3072`. `qdrant-client` added to pyproject.toml / uv.lock. Still to do in the store stage: payload indexes on `doc_id` and `source`.
 
+## 9. Qdrant store stage + `--store` run
+- **Added:** `app/ingestion/vector_store/qdrant_store.py`:
+  - `ensure_collection`: creates the collection if missing (cosine, `embedding_dim`), refuses to run if an existing collection has a different vector size, and creates keyword payload indexes on `doc_id` and `source` (safe to repeat).
+  - `upsert_document`: upserts points in batches of 64 (ID = `chunk_id`; payload = chunk metadata + `text` + `embedding_model`), **then** deletes points with the same `source` but a different `doc_id`. Upsert-before-delete means a crash never leaves a document with no vectors, and edited files do not leave old chunks behind.
+- **Wiring:** `make_store_callback()` in `processor.py` (ensure collection once, then per file: embed -> upsert) is passed as `on_result`. `process_path` now calls `on_result` for a single file too.
+- **CLI:** `--store` writes to Qdrant; without it the run is a dry run (load + chunk only, nothing embedded or written). `--force` re-processes unchanged files. The manifest (default `.ingest_manifest.json`, gitignored) is only used with `--store`, so a dry run cannot mark files as stored.
+- **Bug found on first real run, fixed:** the vector-size check assumed `config.params.vectors` is a `VectorParams`; the installed client returns `{"": VectorParams}` for an unnamed vector, so the check read the size as `None` and refused a correct 3072 collection. It now handles both shapes. The in-memory test missed it because local mode returns the other shape.
+- **Verified:**
+  - Dry run on `data/` (txt, pdf, xlsx, pptx): 4 files, 0 failed, 39 chunks.
+  - Store logic on an in-memory Qdrant with fake vectors: 39 points; re-run gave 39 (no duplicates); after editing a file each source had exactly one `doc_id` (old version removed); the vector-size guard raised on a mismatch.
+  - **Not yet run against the real cluster or with real embeddings** on this data.
+
+## 10. `logfire.configure()` was never called
+- **Problem:** spans and logs were silently dropped (only a `LogfireNotConfiguredWarning`).
+- **Fix:** `app/observability.py` with `setup_observability(service_name)`: configures logfire once per process, passing the token from `Settings` (pydantic-settings reads `.env` but does not export it to `os.environ`, so logfire would not find `LOGFIRE_TOKEN` on its own). `send_to_logfire="if-token-present"`: with no token it still logs to the console and sends nothing. Called from the ingestion CLI (`service_name="rag-ingestion"`) and, as a safe no-op if already configured, from the public entrypoints `process_file` / `process_directory`, so importing them from a notebook or script no longer triggers `LogfireNotConfiguredWarning` (first call wins, so the CLI's service name is kept). Loaders, chunker and embedder still never configure logfire; the future API entrypoint should call `setup_observability()` itself.
+
+## 11. Traces: skipped files invisible, embed/upsert outside the file span
+- **Symptom:** Logfire showed a single 2 ms `ingest directory` span with no per-step spans.
+- **Cause 1:** that run skipped all 4 files as unchanged (manifest), and skips logged nothing. Now each skip logs `skipped unchanged file` with its source, so a run is never an empty trace. Use `--force` to re-process.
+- **Cause 2:** `on_result` (embed + Qdrant upsert) was called by `process_directory` after `process_file` had closed its span, so those spans were siblings, not children. `process_file` now takes `on_result` and calls it inside its own span. A trace per file is now: `ingest file` > loader span (e.g. `PDF Parsing`) > `document chunking` > `embed chunks` > `qdrant upsert`, all under one `ingest directory` span.
+
 ## Also changed
 - `process_file` returns an `IngestionResult` (doc_id, source, page count, chunk count, chunks) instead of printing.
 
 ## Not done yet (next steps)
-- Deletion sync: files removed from the folder (or edited) still leave old vectors in Qdrant. Needs the store stage: delete by previous `doc_id` / by `source`. The manifest currently means "chunked", not "stored"; update it only after a successful upsert once the store exists.
+- Deletion sync: edited files are cleaned up (section 9), but files *removed* from the folder still leave vectors in Qdrant. The manifest is now written only after a successful `--store` upsert; deleted source files are still not detected.
 - Concurrency (process pool for parsing, batched embedding across files). Start sequential, measure first.
-- Qdrant store stage (embedding is done, see section 8). Plan: batch + retry/backoff, delete old vectors by `doc_id` before upsert, store the embedding model name in the payload.
-- `logfire.configure()` is not called anywhere yet, so spans are no-ops (a warning is printed).
 - Tests: a small fixture file plus a chain test with a fake embedder.
 - `app/ingestion/__init__.py` still holds the `main()` placeholder.
 - `.doc/.ppt/.xls` legacy formats remain unsupported.

@@ -32,11 +32,11 @@ class Settings(BaseSettings):
     embedding_model: str = "gemini-embedding-2"
     embedding_dim: int = Field(default=3072, ge=128, le=3072)  # MRL: 128-3072
     embedding_batch_size: int = Field(default=32, ge=1)
-
+ 
     # --- Qdrant ---
     qdrant_url: str = Field(validation_alias="QDRANT_CLUSTER_ENDPOINT")
     qdrant_api_key: SecretStr
-    qdrant_collection: str = "enterprise_rag"
+    qdrant_collection: str = "novo_rag_db"
 
     # --- Gateway / observability (optional) ---
     portkey_api_key: SecretStr | None = None
