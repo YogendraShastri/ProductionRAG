@@ -19,8 +19,9 @@ class Settings(BaseSettings):
     )
 
     # --- LLMs ---
-    gemini_api_key: SecretStr
-    subq_api_key: SecretStr
+    # Optional so each entrypoint (ingestion, query, eval) only needs its own keys.
+    gemini_api_key: SecretStr | None = None
+    subq_api_key: SecretStr | None = None
     subq_model: str = "subq-savant-1.4"
     subq_base_url: str = "https://api.subq.ai/v1"
     judge_groq: SecretStr | None = None  # eval judge only
