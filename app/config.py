@@ -24,6 +24,7 @@ class Settings(BaseSettings):
     subq_api_key: SecretStr | None = None
     subq_model: str = "subq-savant-1.4"
     subq_base_url: str = "https://api.subq.ai/v1"
+    llm_max_tokens: int = Field(default=2000, ge=1)
     judge_groq: SecretStr | None = None  # eval judge only
 
     # --- Embeddings ---

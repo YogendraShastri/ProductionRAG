@@ -1,12 +1,48 @@
-from pydantic import BaseModel, Field
-from typing import Annotated, List
 import operator
+from typing import Annotated
+
+from pydantic import BaseModel, Field
+
+
+class SourceChunk(BaseModel):
+    """One retrieved chunk, kept so the API can show where an answer came from."""
+
+    source: str
+    content: str
+    score: float
 
 
 class AgentState(BaseModel):
-    messages: Annotated[List[dict], operator.add, Field(description="conversation history with the user")]
-    current_query: Annotated[str, Field(description="query asked by the user", examples=['Hi', 'How are u'])]
-    documents: Annotated[List[str], Field(description="retrived documents from vector database")]
-    plan: Annotated[List[str], Field(description="execution plan given by the planner node")]
-    status: Annotated[str, Field(description="status")]
-    final_answer: Annotated[str, Field(description="answer returned by the agent")]
+    """
+    Shared graph state, read with attribute access (state.messages).
+
+    `messages` uses a reducer: each node's returned messages are appended to the
+    history instead of replacing it. Other fields are replaced by the node that sets them.
+    """
+
+    messages: Annotated[list[dict], operator.add] = Field(
+        default_factory=list, description="conversation history: {'role': 'user'|'assistant', 'content': str}"
+    )
+    current_query: str = Field(default="", description="user question, or the planner's search query / 'CONVERSATIONAL'")
+    documents: list[str] = Field(default_factory=list, description="reranked context chunks, formatted for the prompt")
+    sources: list[SourceChunk] = Field(default_factory=list, description="the same chunks with source and score")
+    plan: list[str] = Field(default_factory=list, description="execution trace returned to the caller")
+    status: str = Field(default="", description="human-readable progress message")
+    final_answer: str = Field(default="", description="answer returned to the caller")
+
+
+def initial_state(query: str) -> dict:
+    """
+    Input for one request. Sets every field: LangGraph's output only contains keys that
+    were written, so a field left out here can be missing from the result (for example
+    `sources` on the conversational path).
+    """
+    return {
+        "messages": [{"role": "user", "content": query}],
+        "current_query": query,
+        "documents": [],
+        "sources": [],
+        "plan": ["Start"],
+        "status": "Initializing Graph...",
+        "final_answer": "",
+    }
