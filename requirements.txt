@@ -33,6 +33,7 @@ langchain-google-vertexai==3.2.3
 langchain-groq==1.1.2
 langchain-community==0.4.1
 langchain-openai==1.2.1
+langchain-google-genai==2.1.12
 pydantic==2.13.4
 pydantic-settings==2.16.4
 

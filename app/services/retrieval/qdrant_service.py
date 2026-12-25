@@ -7,7 +7,7 @@ from app.ingestion.embedding.embed_chunks import embed_query
 
 client = QdrantClient(
     url=get_settings().qdrant_url,
-    api_key=get_settings().qdrant_api_key
+    api_key=get_settings().qdrant_api_key.get_secret_value()
 )
 
 def search_enterprise_knowledge(query: str, limit: int = 8):

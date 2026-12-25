@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     subq_model: str = "subq-savant-1.4"
     subq_base_url: str = "https://api.subq.ai/v1"
     llm_max_tokens: int = Field(default=2000, ge=1)
+    # Backup chat model, used when the primary SubQ call fails. Needs GEMINI_API_KEY.
+    gemini_chat_model: str = "gemini-2.5-flash"
     judge_groq: SecretStr | None = None  # eval judge only
 
     # --- Embeddings ---

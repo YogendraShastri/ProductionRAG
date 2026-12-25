@@ -82,6 +82,40 @@ Manually run on a temp folder with nested duplicates, a hidden folder, an unsupp
 ## Also changed
 - `process_file` returns an `IngestionResult` (doc_id, source, page count, chunk count, chunks) instead of printing.
 
+## 12. App crashed on startup: `SecretStr` passed to Qdrant client
+- **Symptom:** `uvicorn app.main:app` failed on import with `TypeError: Header value must be str or bytes, not <class 'pydantic.types.SecretStr'>`.
+- **Cause:** `app/services/retrieval/qdrant_service.py` passed `qdrant_api_key` (a `SecretStr`, so the value is masked) straight to `QdrantClient`. The client forwards it as an HTTP header, and httpx only accepts strings.
+- **Fix:** `api_key=get_settings().qdrant_api_key.get_secret_value()`. This matches `app/ingestion/vector_store/qdrant_store.py`, which already unwraps the key.
+
+## 13. App crashed on startup: `logfire.configure` got a function, not settings
+- **Symptom:** `AttributeError: 'functools._lru_cache_wrapper' object has no attribute 'logfire_token'`.
+- **Cause:** `app/main.py` wrote `get_settings.logfire_token`. `get_settings` is the cached function, so the attribute was looked up on the wrapper, not on a `Settings` object. It also skipped the `SecretStr` unwrapping and duplicated the logfire setup that `app/observability.py` already does.
+- **Fix:** `main.py` now calls `setup_observability()`, which calls `get_settings()` and unwraps the token. The unused `logfire`, `get_settings` and `os` imports were removed.
+
+## 14. `/query` failed: `UnboundLocalError` on `initial_state`
+- **Symptom:** `UnboundLocalError: cannot access local variable 'initial_state'`.
+- **Cause:** `main.py` imports the function `initial_state` from `app/agents/state.py`, then writes `initial_state = initial_state(q)` inside `query()`. Assigning to the name makes it local to the whole function, so the right-hand side reads the still-unbound local.
+- **Fix:** the local variable is renamed to `state`, and `rag_agent.invoke(state, ...)` uses it.
+
+## 15. `/query` failed: `'AgentState' object is not subscriptable`
+- **Cause:** the state was changed to a pydantic `AgentState` (commit `d4734a1`), and the nodes were updated to attribute access (`state.messages`). The router in `app/agents/graph.py` (`route_planner`) still used dict indexing (`state["current_query"]`), so every request failed after the planner step.
+- **Fix:** `state.current_query`. Verified: a conversational question and a technical question (Qdrant search, FlashRank rerank, 5 sources) both return 200.
+- **Note:** the technical test answered "no information about Kubernetes". The top rerank score was about 1.5e-5, so the knowledge base probably lacks that content. This is a data question, not a code bug.
+
+## 16. Backup chat model (Gemini) when SubQ fails
+- **Added:** `get_chat_model()` in `app/llm.py` now returns the SubQ `ChatOpenAI` with a `ChatGoogleGenerativeAI` backup attached via `with_fallbacks`. Any exception from the primary call (network error, timeout, rate limit, 5xx) retries the same prompt on Gemini. The planner and responder both use it, so neither changed.
+- **Config:** new `gemini_chat_model` setting in `app/config.py` (default `gemini-2.5-flash`). If `GEMINI_API_KEY` is not set, there is no backup and SubQ errors propagate as before.
+- **Dependency:** `langchain-google-genai==2.1.12` added to `pyproject.toml` and `requirements.txt`. Installing it upgraded `google-genai` from 1.75.0 to 3.12.0, which breaks the pinned `google-cloud-aiplatform` (`<2.0.0`). `google-genai` was pinned back to 1.75.0 in the venv.
+- **Verified:** SubQ was pointed at a dead port; the request still returned `pong` from Gemini.
+- **Not done:** the fallback is not logged, so a switch to Gemini is invisible in Logfire.
+
+## Open items from these runs
+- `pyproject.toml` still says `google-genai>=3.12.0`, which conflicts with `google-cloud-aiplatform`. Pinning it to `<2` (or updating aiplatform) is a decision for later.
+- `pip check` reports protobuf, opentelemetry and pandas conflicts. These predate this work.
+- LangSmith prints 401 errors on every request because tracing is on without a valid `LANGSMITH_API_KEY`. Set the key or turn tracing off in `.env`.
+- Qdrant client 1.17.1 warns it is incompatible with server 1.20.4 (minor version gap is more than 1). Upgrading the client would silence it.
+- `/query` returns `documents` (formatted prompt strings) as `sources`. The structured `state.sources` is never returned.
+
 ## Not done yet (next steps)
 - Deletion sync: edited files are cleaned up (section 9), but files *removed* from the folder still leave vectors in Qdrant. The manifest is now written only after a successful `--store` upsert; deleted source files are still not detected.
 - Concurrency (process pool for parsing, batched embedding across files). Start sequential, measure first.
