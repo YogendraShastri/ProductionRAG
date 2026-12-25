@@ -1,6 +1,7 @@
 import os
 from dotenv import load_dotenv
 from fastapi import FastAPI, Response
+from fastapi.responses import RedirectResponse
 from app.observability import setup_observability
 from app.agents.graph import rag_agent
 from app.agents.state import initial_state
@@ -18,8 +19,17 @@ class QueryRequest(BaseModel):
     thread_id: Optional[str] = "default_user"
 
 
+UI_URL = os.getenv("UI_URL", "http://localhost:8501")
+
+
 @app.get("/")
 def home():
+    """Home page: send visitors to the Streamlit chat UI."""
+    return RedirectResponse(url=UI_URL)
+
+
+@app.get("/health")
+def health():
     return {"message": "Enterprise LangGraph RAG API is live."}
 
 @app.get("/graph")
