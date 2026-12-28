@@ -10,11 +10,13 @@ use, so it proves the app -> LiteLLM -> provider path end to end.
 import sys
 import time
 
-from app.llm import get_chat_model
 from app.config import get_settings
+from app.llm import get_chat_model
+from app.observability import setup_observability
 
 
 def main() -> int:
+    setup_observability(service_name="novo-rag-smoke-test")  # enables LangSmith tracing if configured
     settings = get_settings()
     print(f"gateway: {settings.litellm_base_url}  model alias: {settings.litellm_chat_model}")
     start = time.perf_counter()

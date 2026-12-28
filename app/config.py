@@ -47,7 +47,9 @@ class Settings(BaseSettings):
     # --- Observability (optional) ---
     logfire_token: SecretStr | None = None
     langsmith_api_key: SecretStr | None = None
-    langsmith_project: str | None = None
+    langsmith_project: str = "novo-rag"
+    langsmith_endpoint: str = "https://api.smith.langchain.com"
+    langsmith_tracing: bool = True  # tracing still needs an API key to send anything
 
 
 @lru_cache
