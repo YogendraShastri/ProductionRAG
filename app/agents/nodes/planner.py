@@ -30,7 +30,8 @@ def planner_node(state: AgentState) -> dict:
 
     Task:
     1. If the latest message is a greeting (hi, hello) or a question that can be answered using ONLY the conversation history above (e.g., "what is my name"), respond with 'CONVERSATIONAL'.
-    2. If it is a technical question about Kubernetes, Intel, or Networking that requires fresh documentation, output a refined search query.
+    2. If it is a technical question or query questions about NOVO specifically, like banking credit cards terms specific to novo.
+    3. also reply in terms of novo products.
 
     Output ONLY 'CONVERSATIONAL' or the search query.
     """

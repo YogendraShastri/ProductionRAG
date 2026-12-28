@@ -18,16 +18,19 @@ class Settings(BaseSettings):
         case_sensitive=False,
     )
 
-    # --- LLMs ---
+    # --- LLM gateway (LiteLLM proxy) ---
+    # The app speaks the OpenAI protocol to the proxy. Provider keys (Anthropic,
+    # Gemini) live in the proxy's environment, not here.
     # Optional so each entrypoint (ingestion, query, eval) only needs its own keys.
-    gemini_api_key: SecretStr | None = None
-    subq_api_key: SecretStr | None = None
-    subq_model: str = "subq-savant-1.4"
-    subq_base_url: str = "https://api.subq.ai/v1"
+    litellm_base_url: str = "http://localhost:4000/v1"
+    litellm_api_key: SecretStr | None = None  # the app's virtual key, not a provider key
+    litellm_chat_model: str = "novo-chat"  # model alias defined in deploy/litellm/config.yaml
     llm_max_tokens: int = Field(default=2000, ge=1)
-    # Backup chat model, used when the primary SubQ call fails. Needs GEMINI_API_KEY.
-    gemini_chat_model: str = "gemini-2.5-flash"
+    llm_timeout_s: float = Field(default=60.0, gt=0)
     judge_groq: SecretStr | None = None  # eval judge only
+
+    # --- Gemini (embeddings only) ---
+    gemini_api_key: SecretStr | None = None
 
     # --- Embeddings ---
     # Changing the model or dimension means re-embedding everything: the vector
@@ -41,8 +44,7 @@ class Settings(BaseSettings):
     qdrant_api_key: SecretStr
     qdrant_collection: str = "novo_rag_db"
 
-    # --- Gateway / observability (optional) ---
-    portkey_api_key: SecretStr | None = None
+    # --- Observability (optional) ---
     logfire_token: SecretStr | None = None
     langsmith_api_key: SecretStr | None = None
     langsmith_project: str | None = None
