@@ -29,6 +29,10 @@ class AgentState(BaseModel):
     plan: list[str] = Field(default_factory=list, description="execution trace returned to the caller")
     status: str = Field(default="", description="human-readable progress message")
     final_answer: str = Field(default="", description="answer returned to the caller")
+    query_vector: list[float] = Field(
+        default_factory=list,
+        description="embedding of the question, kept only between the cache lookup and the cache store",
+    )
 
 
 def initial_state(query: str) -> dict:
@@ -45,4 +49,5 @@ def initial_state(query: str) -> dict:
         "plan": ["Start"],
         "status": "Initializing Graph...",
         "final_answer": "",
+        "query_vector": [],
     }

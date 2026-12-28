@@ -34,6 +34,15 @@ class Settings(BaseSettings):
     # keeps the history. Empty = in-memory only (lost on restart).
     chat_database_url: SecretStr | None = None
 
+    # --- Semantic cache (Redis Stack) ---
+    # Similar first-turn questions get the cached answer; the LLM is not called.
+    # Empty redis_url = cache off.
+    redis_url: str = ""
+    semantic_cache_enabled: bool = True
+    # Cosine similarity (1.0 = same meaning) needed for a hit. Tune on real questions.
+    semantic_cache_threshold: float = Field(default=0.92, ge=0.0, le=1.0)
+    semantic_cache_ttl_s: int = Field(default=86400, ge=1)
+
     # --- Gemini (embeddings only) ---
     gemini_api_key: SecretStr | None = None
 
