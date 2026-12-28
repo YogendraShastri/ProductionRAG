@@ -7,18 +7,18 @@
 # Which provider serves it, and what happens on failure, is decided here, in one place.
 
 model_list:
-  # Primary: Anthropic Claude Haiku 5.5.
+  # Primary: Gemini 2.5 Flash.
   - model_name: novo-chat
-    litellm_params:
-      model: anthropic/claude-haiku-5-5
-      api_key: os.environ/ANTHROPIC_API_KEY
-      timeout: 60
-
-  # Backup: Gemini. Used only when the primary route fails (see `fallbacks` below).
-  - model_name: novo-chat-backup
     litellm_params:
       model: gemini/gemini-2.5-flash
       api_key: os.environ/GEMINI_API_KEY
+      timeout: 60
+
+  # Backup: Anthropic Claude Haiku 5.5. Used only when the primary route fails (see `fallbacks` below).
+  - model_name: novo-chat-backup
+    litellm_params:
+      model: anthropic/claude-haiku-5-5
+      api_key: os.environ/ANTHROPIC_API_KEY
       timeout: 60
 
 router_settings:
