@@ -12,3 +12,6 @@ wheels/
 
 # Ingestion manifest (local state)
 .ingest_manifest.json
+
+# Client documents: not source code, keep out of git
+data/

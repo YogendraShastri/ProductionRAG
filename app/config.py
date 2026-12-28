@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -17,6 +17,15 @@ class Settings(BaseSettings):
         extra="ignore",  # .env holds vars (e.g. BACKEND_URL) not modelled here
         case_sensitive=False,
     )
+
+    # --- Runtime mode ---
+    # "production" turns missing security/storage settings into startup errors.
+    app_env: str = Field(default="development", validation_alias="APP_ENV")
+
+    # --- API access ---
+    # Shared key for callers of the API (the Streamlit UI sends it as X-API-Key).
+    # Required in production; in development, unset = no check (local use only).
+    app_api_key: SecretStr | None = Field(default=None, validation_alias="APP_API_KEY")
 
     # --- LLM gateway (LiteLLM proxy) ---
     # The app speaks the OpenAI protocol to the proxy. Provider keys (Anthropic,
@@ -64,6 +73,21 @@ class Settings(BaseSettings):
     langsmith_project: str = "novo-rag"
     langsmith_endpoint: str = "https://api.smith.langchain.com"
     langsmith_tracing: bool = True  # tracing still needs an API key to send anything
+
+
+    @model_validator(mode="after")
+    def _check_production(self) -> "Settings":
+        if self.app_env.lower() != "production":
+            return self
+        problems = []
+        if self.app_api_key is None or not self.app_api_key.get_secret_value():
+            problems.append("APP_API_KEY must be set")
+        if self.chat_database_url is None or not self.chat_database_url.get_secret_value():
+            # Without this, chat history lives in memory and is lost on restart.
+            problems.append("CHAT_DATABASE_URL must be set")
+        if problems:
+            raise ValueError("APP_ENV=production: " + "; ".join(problems))
+        return self
 
 
 @lru_cache

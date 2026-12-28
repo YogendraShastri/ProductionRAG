@@ -1,0 +1,31 @@
+# Streamlit chat UI. Built from the repo root. Calls the API over HTTP (BACKEND_URL).
+
+FROM python:3.13-slim AS builder
+ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential \
+    && rm -rf /var/lib/apt/lists/*
+RUN python -m venv /opt/venv
+ENV PATH="/opt/venv/bin:$PATH"
+COPY requirements.txt .
+# Streamlit is not in the API requirements (dev-only there); pinned to the tested version.
+RUN pip install -r requirements.txt streamlit==1.69.0
+
+FROM python:3.13-slim
+ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PATH="/opt/venv/bin:$PATH"
+WORKDIR /srv
+COPY --from=builder /opt/venv /opt/venv
+
+# The UI imports app.config and app.observability, so the app package is needed.
+COPY app ./app
+COPY ui ./ui
+
+RUN useradd --system --uid 10001 --no-create-home app
+USER app
+
+ENV PORT=8501
+EXPOSE 8501
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+  CMD python -c "import os,urllib.request; urllib.request.urlopen(f'http://127.0.0.1:{os.environ.get(\"PORT\",\"8501\")}/_stcore/health', timeout=4)" || exit 1
+
+CMD ["sh", "-c", "exec streamlit run ui/app_ui.py --server.address=0.0.0.0 --server.port=${PORT} --server.headless=true --browser.gatherUsageStats=false"]

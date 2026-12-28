@@ -1,0 +1,22 @@
+# Never bake secrets, local envs, client data or caches into an image.
+.env
+.env.*
+!.env.example
+.git
+.gitignore
+.venv
+venv
+**/__pycache__
+**/*.pyc
+.pytest_cache
+.benchmarks
+.DS_Store
+data
+notebooks
+tests
+scripts
+deploy
+*.md
+Dockerfile*
+docker-compose.yml
+.dockerignore

@@ -1,7 +1,10 @@
 import os
+import secrets
+
 from dotenv import load_dotenv
-from fastapi import FastAPI, Response
+from fastapi import Depends, FastAPI, Header, HTTPException, Response
 from fastapi.responses import RedirectResponse
+from app.config import get_settings
 from app.observability import setup_observability
 from app.agents.graph import rag_agent
 from app.agents.state import initial_state
@@ -9,12 +12,26 @@ from pydantic import BaseModel, Field
 import logfire
 
 load_dotenv()
+# Validate settings now, so a misconfigured production deploy fails at startup, not on first request.
+settings = get_settings()
 setup_observability()
 
 app = FastAPI(title="Enterprise Agentic RAG API")
 
+
+def require_api_key(x_api_key: str | None = Header(default=None)) -> None:
+    """Check the X-API-Key header. Used on every route that returns data or runs the agent."""
+    expected = settings.app_api_key.get_secret_value() if settings.app_api_key else ""
+    if not expected:
+        # Only reachable in development (production requires the key at startup).
+        return
+    if x_api_key is None or not secrets.compare_digest(x_api_key, expected):
+        raise HTTPException(status_code=401, detail="Invalid or missing API key")
+
+
 class QueryRequest(BaseModel):
-    q: str
+    # Length limit: bounds prompt size and cost.
+    q: str = Field(min_length=1, max_length=4000)
     # Required: with persistent storage, a shared default would write every
     # caller into one permanent conversation.
     thread_id: str = Field(min_length=1, max_length=128)
@@ -33,7 +50,7 @@ def home():
 def health():
     return {"message": "Enterprise LangGraph RAG API is live."}
 
-@app.get("/graph")
+@app.get("/graph", dependencies=[Depends(require_api_key)])
 def get_graph_image():
     """
     Returns the Mermaid image of the agent's workflow.
@@ -44,7 +61,7 @@ def get_graph_image():
     except Exception as e:
         return {"error": f"Could not generate graph image: {e}"}
 
-@app.get("/history/{thread_id}")
+@app.get("/history/{thread_id}", dependencies=[Depends(require_api_key)])
 def history(thread_id: str):
     """
     The saved conversation for a thread, oldest first. Empty if the thread is new.
@@ -55,7 +72,7 @@ def history(thread_id: str):
     messages = values.get("messages", []) if isinstance(values, dict) else getattr(values, "messages", [])
     return {"thread_id": thread_id, "messages": messages}
 
-@app.post('/query')
+@app.post('/query', dependencies=[Depends(require_api_key)])
 def query(request: QueryRequest):
     """
     Executes the LangGraph RAG flow with memory using a POST request.

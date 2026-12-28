@@ -35,6 +35,12 @@ def _backend_url() -> str:
     return (os.getenv("BACKEND_URL") or "http://localhost:8000").rstrip("/")
 
 
+def _api_headers() -> dict:
+    # Sent to the backend on every call. Empty when APP_API_KEY is unset (local dev).
+    key = os.getenv("APP_API_KEY") or ""
+    return {"X-API-Key": key} if key else {}
+
+
 def _valid_uuid(value: str) -> bool:
     try:
         uuid.UUID(value)
@@ -46,7 +52,9 @@ def _valid_uuid(value: str) -> bool:
 def _restore_history() -> None:
     """Load the saved messages for this thread from the backend (oldest first)."""
     try:
-        resp = requests.get(f"{_backend_url()}/history/{st.session_state.session_id}", timeout=10)
+        resp = requests.get(
+            f"{_backend_url()}/history/{st.session_state.session_id}", headers=_api_headers(), timeout=10
+        )
         resp.raise_for_status()
         st.session_state.messages = [
             {"role": m["role"], "content": m["content"]} for m in resp.json().get("messages", [])
@@ -122,7 +130,7 @@ if prompt := st.chat_input("Ask about your documentation..."):
                         base_url = (os.getenv("BACKEND_URL") or "http://localhost:8000").rstrip("/")
                         url = f"{base_url}/query"
                         payload = {"q": prompt, "thread_id": st.session_state.session_id}
-                        response = requests.post(url, json=payload, timeout=60)
+                        response = requests.post(url, json=payload, headers=_api_headers(), timeout=60)
                         data = response.json()
                     
                     # Show Reasoning Steps from Backend
