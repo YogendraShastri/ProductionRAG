@@ -30,13 +30,53 @@ st.set_page_config(
 AI_AVATAR = "🤖"
 USER_AVATAR = "👤"
 
+def _backend_url() -> str:
+    # `or` (not a getenv default): .env may set BACKEND_URL to ""
+    return (os.getenv("BACKEND_URL") or "http://localhost:8000").rstrip("/")
+
+
+def _valid_uuid(value: str) -> bool:
+    try:
+        uuid.UUID(value)
+        return True
+    except (ValueError, TypeError):
+        return False
+
+
+def _restore_history() -> None:
+    """Load the saved messages for this thread from the backend (oldest first)."""
+    try:
+        resp = requests.get(f"{_backend_url()}/history/{st.session_state.session_id}", timeout=10)
+        resp.raise_for_status()
+        st.session_state.messages = [
+            {"role": m["role"], "content": m["content"]} for m in resp.json().get("messages", [])
+        ]
+        st.session_state.history_loaded = True
+    except Exception as e:
+        # Not marked loaded, so the next interaction tries again.
+        logfire.error(f"❌ Could not load chat history: {e}")
+        st.session_state.messages = []
+        st.session_state.history_loaded = False
+        st.warning(f"Could not load previous messages ({type(e).__name__}). Retrying on next action.")
+
+
 # --- SESSION MANAGEMENT ---
+# The conversation id lives in the URL (?thread=<uuid>). A page refresh keeps the
+# URL, so the same conversation is reloaded from the backend instead of starting over.
 if "session_id" not in st.session_state:
-    st.session_state.session_id = str(uuid.uuid4())
-    logfire.info(f"✨ New User Session Created: {st.session_state.session_id}")
+    url_thread = st.query_params.get("thread", "")
+    st.session_state.session_id = url_thread if _valid_uuid(url_thread) else str(uuid.uuid4())
+    logfire.info(f"✨ Session started: {st.session_state.session_id}")
+
+if st.query_params.get("thread") != st.session_state.session_id:
+    st.query_params["thread"] = st.session_state.session_id
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
+    st.session_state.history_loaded = False
+
+if not st.session_state.history_loaded:
+    _restore_history()
 
 # --- SIDEBAR ---
 with st.sidebar:
@@ -44,11 +84,14 @@ with st.sidebar:
     st.markdown("---")
     st.success(f"Logfire working")
     st.info(f"Memory ID: {st.session_state.session_id[:8]}")
-    
+
     if st.button("🗑️ Clear History & Memory", width="stretch", type="primary"):
-        logfire.warn(f"🗑️ Memory Wipe Triggered for session: {st.session_state.session_id}")
-        st.session_state.messages = []
+        # A new thread starts empty. The old thread stays in Postgres, unchanged.
+        logfire.warn(f"🗑️ New conversation started; previous thread: {st.session_state.session_id}")
         st.session_state.session_id = str(uuid.uuid4())
+        st.query_params["thread"] = st.session_state.session_id
+        st.session_state.messages = []
+        st.session_state.history_loaded = True
         st.rerun()
 
 # --- MAIN CHAT ---

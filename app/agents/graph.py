@@ -1,5 +1,5 @@
 from langgraph.graph import StateGraph, END
-from langgraph.checkpoint.memory import MemorySaver
+from app.agents.checkpointer import build_checkpointer
 from app.agents.state import AgentState
 from app.agents.nodes.input_guard import input_guard_node
 from app.agents.nodes.planner import planner_node
@@ -59,9 +59,10 @@ workflow.add_edge("retriever", "responder")
 workflow.add_edge("responder", END)
 
 
-# --- MEMORY UPGRADE ---
-# MemorySaver allows the agent to remember conversations based on 'thread_id'
-checkpointer = MemorySaver()
+# --- MEMORY ---
+# The checkpointer stores each conversation by 'thread_id': Postgres when
+# CHAT_DATABASE_URL is set, otherwise in memory.
+checkpointer = build_checkpointer()
 
 
 # 4. Compile the Graph with Memory

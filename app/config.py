@@ -29,6 +29,11 @@ class Settings(BaseSettings):
     llm_timeout_s: float = Field(default=60.0, gt=0)
     judge_groq: SecretStr | None = None  # eval judge only
 
+    # --- Chat history (Postgres) ---
+    # Stores conversation state per thread_id so a page refresh or API restart
+    # keeps the history. Empty = in-memory only (lost on restart).
+    chat_database_url: SecretStr | None = None
+
     # --- Gemini (embeddings only) ---
     gemini_api_key: SecretStr | None = None
 

@@ -5,8 +5,7 @@ from fastapi.responses import RedirectResponse
 from app.observability import setup_observability
 from app.agents.graph import rag_agent
 from app.agents.state import initial_state
-from pydantic import BaseModel
-from typing import Optional
+from pydantic import BaseModel, Field
 import logfire
 
 load_dotenv()
@@ -16,7 +15,9 @@ app = FastAPI(title="Enterprise Agentic RAG API")
 
 class QueryRequest(BaseModel):
     q: str
-    thread_id: Optional[str] = "default_user"
+    # Required: with persistent storage, a shared default would write every
+    # caller into one permanent conversation.
+    thread_id: str = Field(min_length=1, max_length=128)
 
 
 UI_URL = os.getenv("UI_URL", "http://localhost:8501")
@@ -42,6 +43,17 @@ def get_graph_image():
         return Response(content=png_bytes, media_type="image/png")
     except Exception as e:
         return {"error": f"Could not generate graph image: {e}"}
+
+@app.get("/history/{thread_id}")
+def history(thread_id: str):
+    """
+    The saved conversation for a thread, oldest first. Empty if the thread is new.
+    The UI calls this on load, so a page refresh shows the previous messages.
+    """
+    snapshot = rag_agent.get_state({"configurable": {"thread_id": thread_id}})
+    values = snapshot.values or {}
+    messages = values.get("messages", []) if isinstance(values, dict) else getattr(values, "messages", [])
+    return {"thread_id": thread_id, "messages": messages}
 
 @app.post('/query')
 def query(request: QueryRequest):

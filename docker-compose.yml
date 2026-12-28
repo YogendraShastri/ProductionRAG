@@ -20,6 +20,26 @@ services:
       timeout: 3s
       retries: 20
 
+  # App database: chat history and LangGraph checkpoints. Separate from the
+  # LiteLLM database so the two can be backed up and upgraded independently.
+  chat_db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: rag
+      POSTGRES_PASSWORD: ${CHAT_DB_PASSWORD:?set CHAT_DB_PASSWORD in .env}
+      POSTGRES_DB: rag
+    ports:
+      # Localhost only, so the app on the host can reach it (CHAT_DATABASE_URL).
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - rag_chat_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rag -d rag"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   litellm:
     # PRODUCTION: pin an exact release tag from github.com/BerriAI/litellm/releases
     # and test the upgrade in staging first. Floating tags change under you.
@@ -50,3 +70,4 @@ services:
 
 volumes:
   litellm_pg:
+  rag_chat_pg:
