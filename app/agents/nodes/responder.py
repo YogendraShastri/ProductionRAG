@@ -1,6 +1,7 @@
 import logfire
 
 from app.agents.state import AgentState
+from app.guardrails import NOT_IN_KB, check_output, is_grounded
 from app.llm import get_chat_model
 
 MAX_CONTEXT_CHARS = 25000
@@ -67,6 +68,15 @@ def generate_node(state: AgentState) -> dict:
 
     content = response.content if isinstance(response.content, str) else str(response.content)
     content = content.strip()
+
+    # Knowledge-base rail: a technical answer must be supported by the retrieved chunks.
+    if state.current_query != CONVERSATIONAL:
+        if not state.documents or not is_grounded(content, state.documents):
+            logfire.warn("answer not grounded in knowledge base")
+            content = NOT_IN_KB
+
+    # Output rails: content safety, topic, and PII masking.
+    _, content = check_output(user_msg, content)  # on a block, returns the refusal text
     return {
         "final_answer": content,
         "status": "Answer generated.",

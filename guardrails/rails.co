@@ -1,0 +1,13 @@
+# Custom Colang 1.0 rails: personal-data (PII) handling.
+
+define bot refuse personal data
+  "Please don't share personal or account details in this chat. Ask a general question about our products instead."
+
+define flow block personal data in input
+  $has_pii = execute detect_pii(text=$user_message)
+  if $has_pii
+    bot refuse personal data
+    stop
+
+define flow mask personal data in output
+  $bot_message = execute mask_pii(text=$bot_message)
