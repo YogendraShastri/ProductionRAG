@@ -1,8 +1,10 @@
-# Local/staging stack for the LLM gateway. The app itself is NOT in this file; it runs
-# as before and points at the proxy via LITELLM_BASE_URL.
+# Full local/staging stack: LiteLLM gateway, Postgres (gateway + chat history),
+# Redis Stack (semantic cache), and the API and Streamlit UI images.
+# Qdrant is not here: it is an external service (QDRANT_CLUSTER_ENDPOINT in .env).
 #
-# Start:  docker compose up -d
-# Check:  curl -s http://127.0.0.1:4010/health/liveliness
+# Infra only (run the API and UI from the host):  docker compose up -d postgres chat_db litellm redis
+# Everything:                                     docker compose up -d --build
+# Check the gateway:                              curl -s http://127.0.0.1:4010/health/liveliness
 
 services:
   postgres:
